@@ -10,9 +10,6 @@ permissions:
 
 jobs:
   build-windows:
-    # Build on Linux: the upstream SDK declaration bundler currently crashes
-    # under Bun on Windows (ts.sys.getCurrentDirectory is undefined).
-    # Bun supports cross-compiling a Windows x64 executable from Linux.
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -27,6 +24,7 @@ jobs:
       OVERRIDE_TARGET: bun-windows-x64
       OVERRIDE_PLATFORM: win32
       OVERRIDE_ARCH: x64
+      SKIP_SDK_BUILD: 'true'
     steps:
       - name: Checkout Freebuff source
         uses: actions/checkout@v4
@@ -44,9 +42,35 @@ jobs:
         working-directory: source
         run: bun install --frozen-lockfile
 
-      - name: Build SDK
+      # The SDK build supports --no-types for CLI/runtime builds. This avoids
+      # dts-bundle-generator's TypeScript loader crash under Bun 1.3.14.
+      - name: Build SDK runtime bundles
+        working-directory: source/sdk
+        run: bun run scripts/build.ts --no-types
+
+      # The CLI build script normally rebuilds the SDK with declarations.
+      # Skip that duplicate step because the runtime SDK bundles are ready.
+      - name: Skip redundant SDK rebuild
         working-directory: source
-        run: bun run build:sdk
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("cli/scripts/build-binary.ts")
+          source = path.read_text()
+          old = """  runCommand('bun', ['run', '--cwd', '../sdk', 'build'], {
+              cwd: cliRoot,
+              env: process.env,
+            })"""
+          new = """  if (process.env.SKIP_SDK_BUILD !== 'true') {
+              runCommand('bun', ['run', '--cwd', '../sdk', 'build'], {
+                cwd: cliRoot,
+                env: process.env,
+              })
+            }"""
+          if old not in source:
+              raise SystemExit("Could not find SDK build block to patch")
+          path.write_text(source.replace(old, new, 1))
+          PY
 
       - name: Build Windows x64 CLI
         working-directory: source

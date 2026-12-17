@@ -1,4 +1,4 @@
-name: Build GodMode for Windows
+name: Build Freebuff for Windows
 
 on:
   workflow_dispatch:
@@ -11,36 +11,47 @@ permissions:
 jobs:
   build-windows:
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
+    env:
+      NEXT_PUBLIC_CB_ENVIRONMENT: prod
+      NEXT_PUBLIC_CODEBUFF_APP_URL: https://codebuff.com
+      NEXT_PUBLIC_SUPPORT_EMAIL: support@freebuff.com
+      NEXT_PUBLIC_POSTHOG_API_KEY: ci-not-a-key
+      NEXT_PUBLIC_POSTHOG_HOST_URL: https://us.i.posthog.com
+      NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: ci-not-a-key
+      NEXT_PUBLIC_STRIPE_CUSTOMER_PORTAL: https://billing.stripe.com/p/login/test
+      NEXT_PUBLIC_WEB_PORT: '3000'
     steps:
-      - name: Checkout build repository
-        uses: actions/checkout@v4
-
-      - name: Checkout GodMode source
+      - name: Checkout Freebuff source
         uses: actions/checkout@v4
         with:
-          repository: smol-ai/GodMode
+          repository: CodebuffAI/freebuff
+          ref: main
           path: source
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
         with:
-          node-version: 20
-          cache: npm
-          cache-dependency-path: source/package-lock.json
+          bun-version-file: source/.bun-version
 
       - name: Install dependencies
         working-directory: source
-        run: npm ci
+        run: bun install --frozen-lockfile
 
-      - name: Build Windows installer
+      - name: Build SDK
         working-directory: source
-        run: npm run package-win
+        run: bun run build:sdk
 
-      - name: Upload Windows installer
+      - name: Build Windows x64 CLI
+        working-directory: source
+        run: bun freebuff/cli/build.ts 0.0.0-windows
+
+      - name: Upload Windows executable
         uses: actions/upload-artifact@v4
         with:
-          name: GodMode-Windows-x64
-          path: source/release/build/*.exe
+          name: Freebuff-Windows-x64
+          path: |
+            source/cli/bin/freebuff.exe
+            source/cli/bin/tree-sitter.wasm
           if-no-files-found: error
           retention-days: 14
